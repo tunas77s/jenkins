@@ -10,9 +10,9 @@ spring:
       prefix: classpath:/templates/
       suffix: .html
       
-  datasource: 
+  datasource-oracle: 
     driver-class-name: oracle.jdbc.OracleDriver
-    url: jdbc:oracle:thin:@//211.238.142.54:1521/XEPDB1     
+    jdbcUrl: jdbc:oracle:thin:@//211.238.142.54:1521/XEPDB1     
     username: SIST_USER
     password: qwer1234$
     type: com.zaxxer.hikari.HikariDataSource
@@ -22,6 +22,40 @@ spring:
       idle-timeout: 30000        # 30초 후 연결 실패시 예외 발생
       max-lifetime: 1800000      # 커넥션 풀에서 살아있을 수 있는 커넥션의 최대 수명시간 1,800초(30분). 30분 이상 유지된 커넥션은 제거
       connection-timeout: 30000  # 클라이언트가 pool에 connection을 요청하는데 기다리는 최대시간을 설정 30초 
+
+  datasource-postgresql:
+    driver-class-name: org.postgresql.Driver
+    jdbcUrl: jdbc:postgresql://211.238.142.54:3306/mydb
+    username: postgres
+    password: qwer1234$
+    type: com.zaxxer.hikari.HikariDataSource
+    hikari:
+      minimum-idle: 5
+      maximum-pool-size: 10
+      idle-timeout: 30000
+      max-lifetime: 1800000
+      connection-timeout: 30000			
+
+  ai:
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY}
+        # project-id: gen-lang-client-0037218842  # AI 답변 시간이 오래 걸리는 경우 주석 처리
+        # location: us-central1
+        chat:
+          model: gemini-3.6-flash  # Chat Model 의 목적은 자연어 답변 생성이 목적임. 입력은 프롬프트, 출력은 자연어 텍스트. Spring AI 인터페이스는 ChatModel 임. 
+         #model: gemini-3.8-flash
+
+        embedding:
+          api-key: ${GEMINI_API_KEY}
+          # project-id: gen-lang-client-0037218842
+          text: 
+            model: gemini-embedding-001 # Embedding Model 의 목적은 벡터 변환이 목적임. 입력은 텍스트, 출력은 숫자 벡터. Spring AI 인터페이스는 EmbeddingModel 임. 
+            dimensions: 768
+
+    model: 
+      embedding:
+        text: google-genai
 
   messages: 
     basename: messages.validation
@@ -46,7 +80,6 @@ spring:
 
 mybatis:
   mapper-locations: classpath:mybatis/mapper/**/*.xml
-  type-aliases-package: com.spring.app.domain
 
 logging: 
   level:

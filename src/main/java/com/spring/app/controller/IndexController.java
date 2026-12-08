@@ -21,17 +21,17 @@ public class IndexController {
 	
 	@GetMapping("/")   
 	public String main() {
-		return "redirect:/list";  
+		return "index";  
 	}
 	
-	@GetMapping("list")
+	@GetMapping("geniemuiclist")
 	public String list(Model model) {
 		
 		List <GenieMusicDTO> musicList = service.musicList();
 		
 		model.addAttribute("musicList", musicList);
 		
-		return "musicList";
+		return "geniemusic/musicList";
 	}
 	
 }

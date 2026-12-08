@@ -5,7 +5,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 
 import com.spring.app.domain.GenieMusicDTO;
-import com.spring.app.model.GenieMusicDAO;
+import com.spring.app.model.oracle.GenieMusicDAO;
 
 import lombok.RequiredArgsConstructor;
 
