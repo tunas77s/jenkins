@@ -68,35 +68,30 @@ jobs:
             ssh ubuntu@16.179.185.243 \
             "docker login -u '$DOCKERHUB_USERNAME' --password-stdin"
 
-      # AWS EC2 서버에서 Docker 컨테이너 배포
-      - name: Deploy on server using DockerHub image
+      # AWS EC2 서버에서 Docker Compose로 배포
+      - name: Deploy on server using Docker Compose
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           ssh ubuntu@16.179.185.243 "bash -s -- '$DOCKERHUB_USERNAME'" << 'EOF'
             set -e
+            export DOCKERHUB_USERNAME="$1"
 
-            DOCKERHUB_USERNAME="$1"
-
-            # GEMINI_API_KEY 환경변수 확인
+            # EC2 로그인 환경에서 Gemini API Key 확인
             if [ -z "$GEMINI_API_KEY" ]; then
               echo "ERROR: GEMINI_API_KEY is not set."
               exit 1
             fi
-
+            export GEMINI_API_KEY
             echo "GEMINI_API_KEY is configured."
 
-            # Docker Hub에서 최신 이미지 다운로드
-            docker pull "$DOCKERHUB_USERNAME/spring-jenkins:latest"
+            # Compose 설정 파일이 있는 디렉터리로 이동
+            cd ~/app
 
-            # 기존 컨테이너 정지 및 삭제
-            docker stop spring-jenkins || true
-            docker rm spring-jenkins || true
+            # Compose 설정 검사 (민감한 값은 출력하지 않음)
+            docker compose config --quiet
 
-            # 새로운 컨테이너 실행
-            docker run -d --name spring-jenkins \
-              --restart unless-stopped \
-              -p 9084:9084 \
-              -e GEMINI_API_KEY \
-              "$DOCKERHUB_USERNAME/spring-jenkins:latest"
+            # 최신 이미지 다운로드 및 컨테이너 갱신
+            docker compose pull
+            docker compose up -d
           EOF
