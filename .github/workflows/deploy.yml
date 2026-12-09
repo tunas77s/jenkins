@@ -1,71 +1,102 @@
-name: Deploy to Ubuntu Server
+name: Deploy with DockerHub to Ubuntu Server
 
 on:
   push:
     branches:
-      - main  # main 브랜치에 푸시될 때 트리거
+      - main  # main 브랜치에 Push될 때 실행
 
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
 
     steps:
-    # 코드 체크아웃
-    - name: Checkout repository
-      uses: actions/checkout@v5
+      # Repository 소스 코드 체크아웃
+      - name: Checkout repository
+        uses: actions/checkout@v5
 
-    # JDK 21 설정
-    - name: Set up JDK 21
-      uses: actions/setup-java@v5
-      with:
-        distribution: 'temurin'
-        java-version: '21'
+      # JDK 21 설치 및 빌드 환경 설정
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
 
-    # gradlew 권한 설정
-    - name: Set gradlew permissions
-      run: |
-        chmod +x ./gradlew
+      # gradlew 실행 권한 추가
+      - name: Set gradlew permissions
+        run: chmod +x ./gradlew
 
-    # gradle 빌드
-    - name: Build with Gradle
-      run: ./gradlew build
+      # 기존 빌드 결과 삭제 후 JAR 파일 생성
+      - name: Build with Gradle
+        run: ./gradlew clean build
 
-    - name: Set SSH key permissions
-      run: |
-        mkdir -p ~/.ssh
-        echo "${{ secrets.SERVER_SSH_KEY }}" > ~/.ssh/id_ed25519
-        chmod 600 ~/.ssh/id_ed25519
+      # GitHub Actions Runner에서 Docker Hub 로그인
+      - name: Log in to DockerHub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
+        run: |
+          echo "$DOCKERHUB_PASSWORD" | docker login \
+            -u "$DOCKERHUB_USERNAME" --password-stdin
 
-    - name: Add SSH key
-      uses: webfactory/ssh-agent@v0.10.0
-      with:
-        ssh-private-key: ${{ secrets.SERVER_SSH_KEY }}
+      # Docker 이미지 생성 및 Docker Hub에 업로드
+      - name: Build and Push Docker image
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          docker build -t "$DOCKERHUB_USERNAME/spring-jenkins:latest" .
+          docker push "$DOCKERHUB_USERNAME/spring-jenkins:latest"
 
+      # SSH 개인키를 SSH Agent에 등록
+      - name: Add SSH key
+        uses: webfactory/ssh-agent@v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.SERVER_SSH_KEY }}
 
-    - name: Add known_hosts
-      run: |
-        ssh-keyscan -H -t ed25519 16.179.185.243 >> ~/.ssh/known_hosts
+      # AWS EC2 서버의 SSH 호스트 키 등록
+      - name: Add known hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H -t ed25519 16.179.185.243 >> ~/.ssh/known_hosts
 
-    #- name: 기존프로세스 종료
-    #  run: |
-    #    kill -9 $(ps -ef | grep devops | grep -v grep | head -n 1 | awk '{print $2}') || true
+      # AWS EC2 서버에서 Docker Hub 로그인
+      - name: Log in to DockerHub on Ubuntu Server
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
+        run: |
+          printf '%s\n' "$DOCKERHUB_PASSWORD" | \
+            ssh ubuntu@16.179.185.243 \
+            "docker login -u '$DOCKERHUB_USERNAME' --password-stdin"
 
-    - name: Deploy to Server with rsync
-      run: | 
-         rsync -avz -e "ssh -o StrictHostKeyChecking=no" build/libs/*.jar ubuntu@16.179.185.243:~/app
+      # AWS EC2 서버에서 Docker 컨테이너 배포
+      - name: Deploy on server using DockerHub image
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          ssh ubuntu@16.179.185.243 "bash -s -- '$DOCKERHUB_USERNAME'" << 'EOF'
+            set -e
 
+            DOCKERHUB_USERNAME="$1"
 
-    - name: Run SSH commands
-      run: |
-        ssh -i ~/.ssh/id_ed25519 ubuntu@16.179.185.243 << 'EOF'
+            # GEMINI_API_KEY 환경변수 확인
+            if [ -z "$GEMINI_API_KEY" ]; then
+              echo "ERROR: GEMINI_API_KEY is not set."
+              exit 1
+            fi
 
-          if [ -z "$GEMINI_API_KEY" ]; then
-            echo "ERROR: GEMINI_API_KEY is not set."
-            exit 1
-          fi
+            echo "GEMINI_API_KEY is configured."
 
-          echo "GEMINI_API_KEY is configured."
+            # Docker Hub에서 최신 이미지 다운로드
+            docker pull "$DOCKERHUB_USERNAME/spring-jenkins:latest"
 
-          pkill -f 'java -jar' || true
-          nohup java -jar ~/app/jenkins-0.0.1-SNAPSHOT.jar > ~/log.txt 2>&1 < /dev/null &
-        EOF
+            # 기존 컨테이너 정지 및 삭제
+            docker stop spring-jenkins || true
+            docker rm spring-jenkins || true
+
+            # 새로운 컨테이너 실행
+            docker run -d --name spring-jenkins \
+              --restart unless-stopped \
+              -p 9084:9084 \
+              -e GEMINI_API_KEY \
+              "$DOCKERHUB_USERNAME/spring-jenkins:latest"
+          EOF
